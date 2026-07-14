@@ -1,0 +1,6 @@
+{
+  "name": "FingerTrack",
+  "description": "A fingerprint-based student attendance monitoring dashboard receiving real-time logs from ESP8266 and R307 sensor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
