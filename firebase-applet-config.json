@@ -1,0 +1,12 @@
+{
+  "projectId": "finger-track",
+  "appId": "1:575815202148:web:43acdbfe6227d1d5f0b671",
+  "apiKey": "AIzaSyB29x4nG3j3udigbG0BpCwO9gFib8ZxPuE",
+  "authDomain": "finger-track.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-fingertrack-6e489443-a44c-41ff-9139-28921f532bbb",
+  "storageBucket": "finger-track.firebasestorage.app",
+  "messagingSenderId": "575815202148",
+  "measurementId": "",
+  "oAuthClientId": "575815202148-7bavmov05ka1gqc6ul6cm6g0kibepqsh.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
+}

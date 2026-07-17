@@ -8,6 +8,7 @@ import ToastContainer, { ToastItem } from "./components/Toast";
 import { Student, AttendanceDatabase } from "./types";
 import { attendanceService } from "./firebaseService";
 import { Fingerprint } from "lucide-react";
+import LoginView from "./components/LoginView";
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<string>("dashboard");
@@ -15,6 +16,8 @@ export default function App() {
   const [attendance, setAttendance] = useState<AttendanceDatabase>({});
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [user, setUser] = useState<{ email: string; displayName?: string } | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState<boolean>(true);
 
   // Subscribe to real-time changes
   useEffect(() => {
@@ -22,6 +25,11 @@ export default function App() {
     const timer = setTimeout(() => {
       setIsLoading(false);
     }, 600);
+
+    const unsubAuth = attendanceService.subscribeAuth((currentUser) => {
+      setUser(currentUser);
+      setIsAuthLoading(false);
+    });
 
     const unsubStudents = attendanceService.subscribeStudents((updatedStudents) => {
       setStudents(updatedStudents);
@@ -33,6 +41,7 @@ export default function App() {
 
     return () => {
       clearTimeout(timer);
+      unsubAuth();
       unsubStudents();
       unsubAttendance();
     };
@@ -61,6 +70,41 @@ export default function App() {
     }
   };
 
+  const handleLogout = async () => {
+    try {
+      await attendanceService.logout();
+      handleAddToast("Successfully signed out of the manager console.", "info");
+    } catch (error: any) {
+      handleAddToast(error.message || "Failed to sign out.", "error");
+    }
+  };
+
+  // Auth Loading Gating
+  if (isAuthLoading) {
+    return (
+      <div className="min-h-screen bg-[#F6FAF7] flex flex-col items-center justify-center p-4">
+        <div className="flex flex-col items-center gap-4 animate-pulse text-center">
+          <div className="w-14 h-14 bg-brand-sage-100 rounded-2xl flex items-center justify-center">
+            <Fingerprint className="h-8 w-8 text-brand-sage-500 animate-pulse" />
+          </div>
+          <div className="h-4 w-32 bg-brand-sage-200 rounded-xl"></div>
+          <div className="text-xs text-brand-sage-500 font-medium">Securing connection to R307 terminal...</div>
+        </div>
+      </div>
+    );
+  }
+
+  // Not Authenticated Gating
+  if (!user) {
+    return (
+      <div className="relative">
+        <LoginView onAddToast={handleAddToast} />
+        {/* Floating Global Toast Stack */}
+        <ToastContainer toasts={toasts} removeToast={handleRemoveToast} />
+      </div>
+    );
+  }
+
   return (
     <div className="flex h-screen overflow-hidden bg-brand-bg text-brand-ink selection:bg-brand-sage-300 selection:text-brand-sage-900">
       
@@ -69,6 +113,8 @@ export default function App() {
         currentTab={currentTab} 
         setCurrentTab={setCurrentTab} 
         onResetMock={handleResetMock}
+        user={user}
+        onLogout={handleLogout}
       />
 
       {/* Main Content Area */}

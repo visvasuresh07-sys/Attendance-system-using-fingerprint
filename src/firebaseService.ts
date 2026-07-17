@@ -11,6 +11,7 @@
 
 import { initializeApp, getApps, getApp } from "firebase/app";
 import { getDatabase, ref, onValue, set, update, get } from "firebase/database";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
 import { Student, AttendanceDatabase, AttendanceRecord, DailyAttendance } from "./types";
 
 // ============================================================================
@@ -19,13 +20,14 @@ import { Student, AttendanceDatabase, AttendanceRecord, DailyAttendance } from "
 // Make sure databaseURL points to your Firebase Realtime Database instance.
 // ============================================================================
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_AUTH_DOMAIN",
-  databaseURL: "YOUR_DATABASE_URL", // e.g. "https://your-app-rtdb.firebaseio.com"
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_STORAGE_BUCKET",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyB29x4nG3j3udigbG0BpCwO9gFib8ZxPuE",
+  authDomain: "finger-track.firebaseapp.com",
+  databaseURL: "https://finger-track-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "finger-track",
+  storageBucket: "finger-track.firebasestorage.app",
+  messagingSenderId: "575815202148",
+  appId: "1:575815202148:web:79e40f94cbcb4303f0b671",
+  measurementId: "G-11GZT69WFP"
 };
 
 // Check if credentials are placeholders or empty
@@ -41,17 +43,32 @@ const isPlaceholder = (config: typeof firebaseConfig) => {
 
 export const isUsingMockMode = isPlaceholder(firebaseConfig);
 
-// Initialize Firebase App & Database securely
+// Initialize Firebase App, Database, & Auth securely
 let firebaseDb: any = null;
+let firebaseAuth: any = null;
 if (!isUsingMockMode) {
   try {
     const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
     firebaseDb = getDatabase(app);
-    console.log("🟢 FingerTrack: Real Firebase Realtime Database Initialized.");
+    firebaseAuth = getAuth(app);
+    console.log("🟢 FingerTrack: Real Firebase RTDB & Auth Initialized.");
   } catch (error) {
-    console.error("🔴 FingerTrack: Failed to initialize real Firebase database. Falling back to Mock.", error);
+    console.error("🔴 FingerTrack: Failed to initialize real Firebase services. Falling back to Mock.", error);
   }
 }
+
+// Mock Authentication State
+const mockAuthListeners: ((user: { email: string; displayName?: string } | null) => void)[] = [];
+
+const getMockUser = () => {
+  const stored = localStorage.getItem("fingertrack_mock_user");
+  return stored ? JSON.parse(stored) : null;
+};
+
+const notifyMockAuthListeners = () => {
+  const user = getMockUser();
+  mockAuthListeners.forEach(cb => cb(user));
+};
 
 // ============================================================================
 // 🪵 DEFAULT/MOCK DATASET (8 ECE Students with Indian names & 7-day history)
@@ -180,6 +197,123 @@ const notifyAttendanceListeners = () => {
 // ============================================================================
 
 export const attendanceService = {
+  /**
+   * Subscribes to authentication state changes (real or mock)
+   */
+  subscribeAuth(onUpdate: (user: { email: string; displayName?: string } | null) => void): () => void {
+    if (isUsingMockMode || !firebaseAuth) {
+      mockAuthListeners.push(onUpdate);
+      // Trigger immediately with current mock user
+      onUpdate(getMockUser());
+      return () => {
+        const index = mockAuthListeners.indexOf(onUpdate);
+        if (index > -1) mockAuthListeners.splice(index, 1);
+      };
+    } else {
+      const unsubscribe = onAuthStateChanged(firebaseAuth, (firebaseUser) => {
+        if (firebaseUser) {
+          onUpdate({
+            email: firebaseUser.email || "",
+            displayName: firebaseUser.displayName || firebaseUser.email?.split("@")[0] || "User"
+          });
+        } else {
+          onUpdate(null);
+        }
+      }, (error) => {
+        console.error("Firebase auth state listener error:", error);
+      });
+      return unsubscribe;
+    }
+  },
+
+  /**
+   * Authenticates an administrator / user
+   */
+  async login(email: string, password: string): Promise<void> {
+    const trimmedEmail = email.trim().toLowerCase();
+    
+    if (isUsingMockMode || !firebaseAuth) {
+      // 1. Check if Default Demo Credentials
+      if (trimmedEmail === "admin@fingertrack.com" && password === "admin123") {
+        const user = { email: trimmedEmail, displayName: "System Admin" };
+        localStorage.setItem("fingertrack_mock_user", JSON.stringify(user));
+        notifyMockAuthListeners();
+        return;
+      }
+
+      // 2. Check if Registered Mock Accounts
+      const registeredStr = localStorage.getItem("fingertrack_mock_accounts");
+      const accounts = registeredStr ? JSON.parse(registeredStr) : {};
+      
+      if (accounts[trimmedEmail] && accounts[trimmedEmail].password === password) {
+        const user = { email: trimmedEmail, displayName: accounts[trimmedEmail].name || "Admin" };
+        localStorage.setItem("fingertrack_mock_user", JSON.stringify(user));
+        notifyMockAuthListeners();
+        return;
+      }
+
+      throw new Error("Invalid credentials. Use admin@fingertrack.com with password admin123, or sign up for a new account.");
+    } else {
+      await signInWithEmailAndPassword(firebaseAuth, email, password);
+    }
+  },
+
+  /**
+   * Registers a new administrator / user
+   */
+  async signup(email: string, password: string, name: string): Promise<void> {
+    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedName = name.trim();
+
+    if (!trimmedEmail || !password || !trimmedName) {
+      throw new Error("All registration fields are required.");
+    }
+
+    if (password.length < 6) {
+      throw new Error("Password must be at least 6 characters long.");
+    }
+
+    if (isUsingMockMode || !firebaseAuth) {
+      // Check if duplicate in mock accounts
+      const registeredStr = localStorage.getItem("fingertrack_mock_accounts");
+      const accounts = registeredStr ? JSON.parse(registeredStr) : {};
+
+      if (trimmedEmail === "admin@fingertrack.com" || accounts[trimmedEmail]) {
+        throw new Error("An account with this email already exists.");
+      }
+
+      // Register
+      accounts[trimmedEmail] = { password, name: trimmedName };
+      localStorage.setItem("fingertrack_mock_accounts", JSON.stringify(accounts));
+
+      // Auto login
+      const user = { email: trimmedEmail, displayName: trimmedName };
+      localStorage.setItem("fingertrack_mock_user", JSON.stringify(user));
+      notifyMockAuthListeners();
+      return;
+    } else {
+      const userCredential = await createUserWithEmailAndPassword(firebaseAuth, email, password);
+      if (userCredential.user) {
+        await updateProfile(userCredential.user, {
+          displayName: trimmedName
+        });
+      }
+    }
+  },
+
+  /**
+   * Sign out the active session
+   */
+  async logout(): Promise<void> {
+    if (isUsingMockMode || !firebaseAuth) {
+      localStorage.removeItem("fingertrack_mock_user");
+      notifyMockAuthListeners();
+      return Promise.resolve();
+    } else {
+      await signOut(firebaseAuth);
+    }
+  },
+
   /**
    * Subscribes to real-time student updates
    */
